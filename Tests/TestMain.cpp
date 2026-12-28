@@ -4,7 +4,8 @@
 #include <new>
 
 // Contador de reservas de memoria para vigilar el hilo de audio.
-static std::atomic<bool> countAllocations { false };
+// thread_local: solo cuenta el hilo que procesa audio, no los hilos internos de JUCE.
+static thread_local bool countAllocations = false;
 static std::atomic<int> allocations { 0 };
 
 void* operator new (std::size_t size)
