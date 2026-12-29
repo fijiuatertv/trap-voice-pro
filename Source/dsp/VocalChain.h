@@ -2,6 +2,8 @@
 #include "GainStage.h"
 #include "SafetyClipper.h"
 #include "LevelMeter.h"
+#include "DryWetMixer.h"
+#include "AutoTune.h"
 
 namespace tvp
 {
@@ -12,8 +14,11 @@ class VocalChain
 public:
     struct Settings
     {
-        float inputDb = 0.0f, outputDb = 0.0f;
+        float inputDb = 0.0f, outputDb = 0.0f, mix = 1.0f;
         bool protect = true, bypass = false;
+        TuneSettings tune;
+        bool tuneOn = true;
+        AutoTune::Range range = AutoTune::Range::mid;
     };
 
     void setSettings (const Settings& s) noexcept
@@ -21,6 +26,8 @@ public:
         input.setGainDb (s.inputDb);
         output.setGainDb (s.outputDb);
         clipper.setEnabled (s.protect);
+        autoTune.setSettings (s.tune, s.tuneOn, s.range);
+        mixer.setMix (s.mix);
         bypassAmount.setTargetValue (s.bypass ? 1.0f : 0.0f);
     }
 
@@ -29,7 +36,9 @@ public:
         for (auto* m : modules())
             m->prepare (sampleRate, maxBlockSize, numChannels);
 
-        dry.setSize (numChannels, maxBlockSize);
+        channels = numChannels;
+        mixer.prepare (sampleRate, maxBlockSize, numChannels, maxLatencySamples);
+        mixer.setLatency (getLatencySamples());
         bypassAmount.reset (sampleRate, 0.01);
         reset();
     }
@@ -38,6 +47,7 @@ public:
     {
         for (auto* m : modules())
             m->reset();
+        mixer.reset();
         bypassAmount.setCurrentAndTargetValue (bypassAmount.getTargetValue());
     }
 
@@ -53,7 +63,7 @@ public:
     void process (juce::AudioBuffer<float>& buffer) noexcept
     {
         const int numSamples  = buffer.getNumSamples();
-        const int numChannels = juce::jmin (buffer.getNumChannels(), dry.getNumChannels());
+        const int numChannels = juce::jmin (buffer.getNumChannels(), channels);
 
         // Un NaN o infinito de otro plugin dejaría los filtros mudos para siempre.
         for (int ch = 0; ch < numChannels; ++ch)
@@ -62,36 +72,33 @@ public:
             for (int i = 0; i < numSamples; ++i)
                 if (! std::isfinite (data[i]))
                     data[i] = 0.0f;
-            dry.copyFrom (ch, 0, data, numSamples);
         }
+
+        mixer.setLatency (getLatencySamples());
+        mixer.pushDry (buffer);
 
         inputMeter.push (buffer);
 
         for (auto* m : modules())
             m->process (buffer);
 
-        // Bypass con fundido de 10 ms entre señal procesada y original.
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const float b = bypassAmount.getNextValue();
-            for (int ch = 0; ch < numChannels; ++ch)
-            {
-                float& s = buffer.getWritePointer (ch)[i];
-                s += b * (dry.getReadPointer (ch)[i] - s);
-            }
-        }
+        // Dry/Wet y bypass global con fundido, ambos compensados en latencia.
+        mixer.mixInto (buffer, bypassAmount);
 
         outputMeter.push (buffer);
     }
 
     LevelMeter inputMeter, outputMeter;
+    AutoTune autoTune;
 
 private:
-    std::array<AudioModule*, 3> modules() noexcept { return { &input, &output, &clipper }; }
+    std::array<AudioModule*, 4> modules() noexcept { return { &input, &autoTune, &output, &clipper }; }
 
     GainStage input, output;
     SafetyClipper clipper;
-    juce::AudioBuffer<float> dry;
+    DryWetMixer mixer;
+    static constexpr int maxLatencySamples = 16384;
+    int channels = 0;
     juce::SmoothedValue<float> bypassAmount { 0.0f };
 };
 }

@@ -2,10 +2,15 @@
 #include "Parameters.h"
 #include "dsp/VocalChain.h"
 
-class TrapVoiceProAudioProcessor : public juce::AudioProcessor
+class TrapVoiceProAudioProcessor : public juce::AudioProcessor,
+                                   private juce::Timer
 {
 public:
     TrapVoiceProAudioProcessor();
+    ~TrapVoiceProAudioProcessor() override { stopTimer(); }
+
+    /** Cambia un parámetro como si lo moviera el usuario (FL lo registra). */
+    void setParameter (const char* id, float value);
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -35,13 +40,22 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     tvp::VocalChain chain;
 
+    /** Tempo del proyecto de FL Studio (lo usará el delay de la Fase 4). */
+    std::atomic<double> hostBpm { 120.0 };
+
 private:
     void updateSettings() noexcept;
+    void timerCallback() override;
+
+    std::atomic<int> chainLatency { 0 };
+    std::atomic<float> *tuneOn, *key, *scale, *range, *speed, *transition, *humanize, *flex, *vibrato;
+    std::array<std::atomic<float>*, 12> notes {};
 
     std::atomic<float>* inputDb;
     std::atomic<float>* outputDb;
     std::atomic<float>* protectOn;
     std::atomic<float>* bypassOn;
+    std::atomic<float>* mixPercent;
     int preparedBlockSize = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrapVoiceProAudioProcessor)

@@ -1,14 +1,25 @@
-# TRAP VOICE PRO (v0.1.0, Fase 1)
+# TRAP VOICE PRO (v0.2.0, Fases 1-3)
 
 ## Qué hace esta versión
-Volumen de entrada y salida, protector de clipping, bypass sin clicks, medidores,
-guardado del estado en el proyecto y automatización. **Todavía no tiene autotune ni efectos.**
+Autotune real (detección YIN y resíntesis PSOLA), escalas y notas manuales, detección de
+tonalidad, Dry/Wet, entrada/salida, protector de clipping y bypass. **Sin efectos todavía.**
+
+## Cómo usar el autotune
+1. Inserta el plugin en la pista de la voz y elige **Tipo de voz** (Grave, Media o Aguda).
+2. Pon la **Tonalidad** y **Escala** de la base. Si no las sabes, canta unos segundos y pulsa
+   **Usar tonalidad detectada** (compruébala de oído: puede confundirla con su relativa).
+3. Pulsa **Hard Tune** (efecto trap) o **Natural** (voz melódica) y ajusta a gusto.
+4. **Velocidad** baja = más robótico. **Flex** deja libres los bends. **Humanizar** relaja
+   las notas largas. **Vibrato** al 100% lo aplana.
+
+Latencia aproximada: Aguda 14 ms, Media 20 ms, Grave 29 ms. Si la nota más grave que cantas
+queda por debajo del rango (Media: 100 Hz; Aguda: 150 Hz), elige un rango más grave.
 
 ## Arquitectura
 
     FL Studio -> PluginProcessor -> VocalChain -> salida
                                     |- GainStage (entrada)
-                                    |- (autotune, Fase 3; efectos, Fase 4)
+                                    |- AutoTune (efectos, Fase 4)
                                     |- GainStage (salida)
                                     '- SafetyClipper
 
@@ -52,7 +63,7 @@ Para añadir un efecto: crear una clase que herede de `AudioModule`, añadirla a
 4. En el mixer, elige la pista de la voz y añade TRAP VOICE PRO en un slot.
 
 ## Prueba rápida en FL Studio
-- Con todo a 0 dB la voz debe sonar igual que sin el plugin.
+- Con el autotune apagado y todo a 0 dB la voz debe sonar igual que sin el plugin.
 - Mueve ENTRADA y SALIDA: sin clicks y con los medidores respondiendo.
 - Guarda el proyecto, ciérralo y ábrelo: los valores deben mantenerse.
 - Para grabar usa un driver ASIO (el de tu interfaz) con un buffer de 128 muestras o menos.
