@@ -1,6 +1,9 @@
 name: Compilar VST3 (Windows)
 on: [push, workflow_dispatch]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -30,3 +33,34 @@ jobs:
         with:
           name: TRAP-VOICE-PRO-Windows-VST3
           path: build/TrapVoicePro_artefacts/Release/VST3/
+
+      - name: Crear instalador
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y }
+          $origen = (Resolve-Path "build/TrapVoicePro_artefacts/Release/VST3/TRAP VOICE PRO.vst3").Path
+          $salida = Join-Path $PWD "Instalar-TRAP-VOICE-PRO.exe"
+          & $nsis "/DORIGEN=$origen" "/DSALIDA=$salida" installer/instalador.nsi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Probar el instalador
+        shell: pwsh
+        run: |
+          $p = Start-Process ./Instalar-TRAP-VOICE-PRO.exe -ArgumentList "/S" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $dll = "$env:CommonProgramFiles\VST3\TRAP VOICE PRO.vst3\Contents\x86_64-win\TRAP VOICE PRO.vst3"
+          if (-not (Test-Path $dll)) { Write-Error "No se ha instalado el plugin"; exit 1 }
+
+      - name: Publicar descarga
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v0.1.0 *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload v0.1.0 Instalar-TRAP-VOICE-PRO.exe --clobber
+          } else {
+            gh release create v0.1.0 Instalar-TRAP-VOICE-PRO.exe --title "TRAP VOICE PRO 0.1.0 (Fase 1)" --notes "Volumen, protector de clipping, bypass y medidores. Sin autotune ni efectos todavia." --target $env:GITHUB_SHA
+          }
+          exit $LASTEXITCODE
