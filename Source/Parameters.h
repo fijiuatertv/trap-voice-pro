@@ -18,6 +18,14 @@ inline constexpr const char* transition = "transition";
 inline constexpr const char* humanize   = "humanize";
 inline constexpr const char* flex       = "flex";
 inline constexpr const char* vibrato    = "vibrato";
+inline constexpr const char* naturalVibrato = "naturalVibrato";
+inline constexpr const char* intensity    = "intensity";
+inline constexpr const char* hardTune     = "hardTune";
+inline constexpr const char* tracking     = "tracking";
+inline constexpr const char* reference    = "referenceHz";
+inline constexpr const char* transpose    = "transpose";
+inline constexpr const char* formant      = "formantCorrection";
+inline constexpr const char* formantShift = "formantShift";
 inline constexpr const char* notes[] { "noteC", "noteCs", "noteD", "noteDs", "noteE", "noteF",
                                        "noteFs", "noteG", "noteGs", "noteA", "noteAs", "noteB" };
 inline const juce::StringArray noteNames { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" };

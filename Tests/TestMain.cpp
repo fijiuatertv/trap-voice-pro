@@ -66,9 +66,9 @@ static Signal voice (double sr, double seconds, double hz, double vibratoCents =
 }
 
 // Medidor independiente del detector del plugin: máximo de autocorrelación normalizada.
-static double measureHz (const Signal& s, double sr, size_t start, size_t window = 4096)
+static double measureHz (const Signal& s, double sr, size_t start, size_t window = 4096, double highest = 600.0)
 {
-    const int lo = (int) (sr / 600.0), hi = (int) (sr / 75.0);
+    const int lo = (int) (sr / highest), hi = (int) (sr / 75.0);
     std::vector<double> r ((size_t) hi + 2, 0.0);
     double best = 0.0;
     for (int tau = lo; tau <= hi + 1; ++tau)
@@ -250,6 +250,155 @@ static void autoTuneTests()
     }
 }
 
+// --- Motor 0.3 ---
+// Vocal sintética: pulsos glotales a f0 pasados por un resonador (formante fijo).
+static Signal vowel (double sr, double seconds, double hz, double formantHz)
+{
+    Signal s ((size_t) (sr * seconds));
+    const double r = std::exp (-juce::MathConstants<double>::pi * 120.0 / sr);
+    const double a1 = 2.0 * r * std::cos (juce::MathConstants<double>::twoPi * formantHz / sr), a2 = -r * r;
+    double y1 = 0.0, y2 = 0.0, phase = 1.0;
+    for (auto& out : s)
+    {
+        phase += hz / sr;
+        double x = 0.0;
+        if (phase >= 1.0) { phase -= 1.0; x = 1.0; }
+        const double y = x + a1 * y1 + a2 * y2;
+        y2 = y1; y1 = y;
+        out = (float) (y * 0.05);
+    }
+    return s;
+}
+
+// Centro espectral entre 300 y 3000 Hz: sube o baja con los formantes.
+static double spectralCentre (const Signal& s, double sr)
+{
+    const size_t n = 8192, start = s.size() / 2;
+    double weighted = 0.0, total = 0.0;
+    for (double f = 300.0; f <= 3000.0; f += sr / (double) n)
+    {
+        double re = 0.0, im = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * (double) i / (double) n);
+            const double a = juce::MathConstants<double>::twoPi * f * (double) i / sr;
+            re += w * s[start + i] * std::cos (a);
+            im += w * s[start + i] * std::sin (a);
+        }
+        const double power = re * re + im * im;
+        weighted += f * power; total += power;
+    }
+    return weighted / total;
+}
+
+static void engineTests()
+{
+    namespace id = tvp::params;
+    const auto pitchAfter = [] (std::initializer_list<std::pair<const char*, float>> settings, double hz)
+    {
+        TrapVoiceProAudioProcessor p;
+        for (const auto& [name, value] : settings) setParam (p, name, value);
+        const double found = measureHz (render (p, voice (48000, 1.0, hz)), 48000, 24000, 4096, hz > 500.0 ? 1600.0 : 600.0);
+        std::printf ("       entra %.1f Hz, sale %.2f Hz\n", hz, found);
+        return found;
+    };
+    const auto near = [] (double got, double expected) { return std::abs (centsBetween (got, expected)) < 8.0; };
+
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::reference, 432 } }, 219.0), 216.0), "Referencia 432 Hz: La3 = 216 Hz");
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::transpose, 3 } }, 222.0), 261.63), "Transponer +3");
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::transpose, -12 } }, 440.0), 220.0), "Transponer -12");
+    {
+        const double half = pitchAfter ({ { id::hardTune, 1 }, { id::intensity, 50 } }, 225.0);
+        check (std::abs (centsBetween (half, 220.0) - centsBetween (225.0, 220.0) * 0.5) < 8.0, "Intensidad 50%: corrige la mitad");
+        check (near (pitchAfter ({ { id::hardTune, 1 }, { id::intensity, 0 } }, 227.0), 227.0), "Intensidad 0%: no corrige");
+    }
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::speed, 400 }, { id::flex, 100 } }, 225.0), 220.0),
+           "Modo Hard manda sobre velocidad y flex");
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::scale, 1 }, { id::notes[9], 0 } }, 222.0), 246.94)
+           || near (pitchAfter ({ { id::hardTune, 1 }, { id::scale, 1 }, { id::notes[9], 0 } }, 222.0), 196.0),
+           "Excluir La en Do mayor");
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::range, 3 } }, 1180.0), 1174.66), "Instrumento: nota aguda");
+    check (near (pitchAfter ({ { id::hardTune, 1 }, { id::range, 2 } }, 890.0), 880.0), "Soprano: nota aguda");
+
+    {
+        const auto centre = [] (float keep, float transpose, float shift)
+        {
+            TrapVoiceProAudioProcessor p;
+            setParam (p, id::hardTune, 1.0f);
+            setParam (p, id::formant, keep);
+            setParam (p, id::transpose, transpose);
+            setParam (p, id::formantShift, shift);
+            return spectralCentre (render (p, vowel (48000, 1.0, 220.0, 1000.0)), 48000);
+        };
+        const double base = centre (1, 0, 0), kept = centre (1, 5, 0), moved = centre (0, 5, 0),
+                     up = centre (1, 0, 4), down = centre (1, 0, -4);
+        std::printf ("       centro espectral: base %.0f, +5 con formantes %.0f, sin %.0f, formante +4 %.0f, -4 %.0f Hz\n",
+                     base, kept, moved, up, down);
+        check (std::abs (kept / base - 1.0) < 0.1, "Conservar formantes: el timbre se mantiene al subir 5 semitonos");
+        check (moved > kept * 1.15, "Sin conservar formantes: el timbre sube con la nota");
+        check (up > base * 1.1 && down < base * 0.9, "Control de formante en ambos sentidos");
+    }
+    {
+        const auto spread = [] (float amount)
+        {
+            TrapVoiceProAudioProcessor p;
+            setParam (p, id::naturalVibrato, amount);
+            const auto out = render (p, voice (48000, 2.0, 220.0, 30.0));
+            double lo = 1.0e9, hi = -1.0e9;
+            for (size_t at = 48000; at < 80000; at += 960)
+            {
+                const double c = centsBetween (measureHz (out, 48000, at, 1024), 220.0);
+                lo = std::min (lo, c); hi = std::max (hi, c);
+            }
+            return hi - lo;
+        };
+        const double less = spread (-100), normal = spread (0), more = spread (100);
+        std::printf ("       vibrato natural -100/0/+100: %.0f / %.0f / %.0f cents\n", less, normal, more);
+        check (less < normal && more > normal * 1.3, "Vibrato natural reduce y amplía");
+    }
+    for (size_t i = 0; i < tvp::presets.size(); ++i)
+    {
+        TrapVoiceProAudioProcessor p;
+        p.applyPreset ((int) i);
+        const auto out = render (p, voice (48000, 1.0, 227.0, 30.0));
+        float peak = 0.0f, jump = 0.0f;
+        bool finite = true;
+        for (size_t n = 4000; n < out.size(); ++n)
+        {
+            finite = finite && std::isfinite (out[n]);
+            peak = std::max (peak, std::abs (out[n]));
+            jump = std::max (jump, std::abs (out[n] - out[n - 1]));
+        }
+        const bool matches = std::abs (p.apvts.getRawParameterValue (id::speed)->load() - tvp::presets[i].speed) < 1.0f;
+        check (matches && finite && peak > 0.2f && peak < 1.0f && jump < 0.08f,
+               (juce::String ("Preset ") + tvp::presets[i].name).toRawUTF8());
+    }
+    {
+        // Cambios bruscos de formante y transposición mientras suena.
+        TrapVoiceProAudioProcessor p;
+        setParam (p, id::hardTune, 1.0f);
+        p.prepareToPlay (48000, 256);
+        juce::AudioBuffer<float> b (2, 256);
+        juce::MidiBuffer midi;
+        juce::Random random (7);
+        bool stable = true;
+        allocations = 0;
+        for (int k = 0; k < 600; ++k)
+        {
+            setParam (p, id::transpose, (float) (random.nextInt (25) - 12));
+            setParam (p, id::formantShift, random.nextFloat() * 12.0f - 6.0f);
+            setParam (p, id::formant, (float) random.nextInt (2));
+            setParam (p, id::range, (float) random.nextInt (4));
+            fillSine (b, 0.4f);
+            countAllocations = true;
+            p.processBlock (b, midi);
+            countAllocations = false;
+            stable = stable && std::isfinite (b.getMagnitude (0, 256)) && b.getMagnitude (0, 256) <= 1.0f;
+        }
+        check (stable && allocations == 0, "Cambios extremos: estable y sin reservas de memoria");
+    }
+}
+
 int main()
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -351,6 +500,7 @@ int main()
     }
 
     autoTuneTests();
+    engineTests();
 
     // Opcional: captura de la interfaz (variable de entorno TVP_SNAPSHOT=archivo.png)
     if (const char* path = std::getenv ("TVP_SNAPSHOT"))

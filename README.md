@@ -1,25 +1,40 @@
-# TRAP VOICE PRO (v0.2.0, Fases 1-3)
+# TRAP VOICE PRO (v0.3.0, motor de autotune)
 
 ## Qué hace esta versión
 Autotune real (detección YIN y resíntesis PSOLA), escalas y notas manuales, detección de
 tonalidad, Dry/Wet, entrada/salida, protector de clipping y bypass. **Sin efectos todavía.**
 
 ## Cómo usar el autotune
-1. Inserta el plugin en la pista de la voz y elige **Tipo de voz** (Grave, Media o Aguda).
-2. Pon la **Tonalidad** y **Escala** de la base. Si no las sabes, canta unos segundos y pulsa
-   **Usar tonalidad detectada** (compruébala de oído: puede confundirla con su relativa).
-3. Pulsa **Hard Tune** (efecto trap) o **Natural** (voz melódica) y ajusta a gusto.
-4. **Velocidad** baja = más robótico. **Flex** deja libres los bends. **Humanizar** relaja
-   las notas largas. **Vibrato** al 100% lo aplana.
+1. Elige **Tipo de voz**: Grave (70-500 Hz), Alto/Tenor (100-800), Soprano (150-1100) o Instrumento (70-1600).
+2. Pon la **Tonalidad** y **Escala** de la base, o usa la tonalidad detectada (compruébala de oído).
+3. Elige un **preset** y ajusta. Los presets no cambian tonalidad, escala, tipo de voz ni volúmenes.
 
-Latencia aproximada: Aguda 14 ms, Media 20 ms, Grave 29 ms. Si la nota más grave que cantas
-queda por debajo del rango (Media: 100 Hz; Aguda: 150 Hz), elige un rango más grave.
+| Control | Qué hace |
+|---|---|
+| Velocidad / Transición | Rapidez de la corrección y del paso entre notas (0 = robótico) |
+| Humanizar / Flex | Relaja las notas largas / deja libres los bends |
+| Quitar vibrato / Vibrato natural | Aplana el vibrato / lo reduce (-) o lo exagera (+) |
+| Intensidad | Cuánta corrección se aplica |
+| Modo Hard Tune | Corrección instantánea y sin vibrato; anula los seis controles de arriba |
+| Tracking | Alto = acepta voces con aire o roncas; bajo = solo tonos limpios |
+| Conservar formantes / Formante | Mantiene el timbre / lo hace más agudo o más grave |
+| Transponer, La (ref.) | Semitonos arriba o abajo, afinación de referencia |
+| Casillas de notas | Desmarca una nota para excluirla en cualquier escala |
+
+Latencia aproximada: Soprano 14 ms, Alto/Tenor 20 ms, Grave e Instrumento 29 ms.
+
+## Algoritmos
+- **Detección:** YIN sobre señal filtrada a 2 kHz y diezmada, cada 5 ms, con protección contra saltos de octava.
+- **Corrección:** nota permitida más cercana con histéresis, deslizamiento y suavizado exponencial.
+- **Resíntesis:** TD-PSOLA con marcas de precisión fraccionaria; formantes por remuestreo de cada grano.
+
+Pendiente: reverb, delay, EQ, compresor, ONE CLICK, control por MIDI e interfaz definitiva.
 
 ## Arquitectura
 
     FL Studio -> PluginProcessor -> VocalChain -> salida
                                     |- GainStage (entrada)
-                                    |- AutoTune (efectos, Fase 4)
+                                    |- AutoTune (los efectos irán aquí, Fase 4)
                                     |- GainStage (salida)
                                     '- SafetyClipper
 

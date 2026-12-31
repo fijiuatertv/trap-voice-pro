@@ -19,6 +19,7 @@ public:
         TuneSettings tune;
         bool tuneOn = true;
         AutoTune::Range range = AutoTune::Range::mid;
+        AutoTune::Voice voice;
     };
 
     void setSettings (const Settings& s) noexcept
@@ -26,7 +27,7 @@ public:
         input.setGainDb (s.inputDb);
         output.setGainDb (s.outputDb);
         clipper.setEnabled (s.protect);
-        autoTune.setSettings (s.tune, s.tuneOn, s.range);
+        autoTune.setSettings (s.tune, s.tuneOn, s.range, s.voice);
         mixer.setMix (s.mix);
         bypassAmount.setTargetValue (s.bypass ? 1.0f : 0.0f);
     }

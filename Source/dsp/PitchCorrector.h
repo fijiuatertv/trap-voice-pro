@@ -13,6 +13,8 @@ struct TuneSettings
     float humanize = 0.0f;       // 0..1: relaja la corrección en notas largas
     float flex = 0.0f;           // 0..1: deja libres las notas lejanas (bends)
     float vibrato = 0.0f;        // 0..1: cuánto vibrato se elimina
+    float naturalVibrato = 0.0f; // -1..1: reduce o exagera el vibrato que ya tiene la voz
+    float intensity = 1.0f;      // 0..1: cantidad total de corrección
 };
 
 /** Decide cuántos semitonos hay que desplazar la voz en cada análisis. */
@@ -24,7 +26,8 @@ public:
     /** midi: tono detectado; dt: segundos desde el análisis anterior. */
     float process (float midi, float dt, const TuneSettings& s) noexcept
     {
-        const int mask = scaleMask (s.scale, s.key, s.customMask);
+        // Las notas desactivadas se excluyen en cualquier escala.
+        const int mask = scaleMask (s.scale, s.key, s.customMask) & s.customMask;
         const float candidate = nearestNote (midi, mask);
         const bool currentAllowed = active && ((mask >> (((int) target % 12 + 12) % 12)) & 1);
 
@@ -57,8 +60,8 @@ public:
         correction += (base - correction) * smoothing (speed, dt);
 
         // Con velocidad 0 la corrección sigue al tono exacto (efecto "hard tune").
-        const float vibratoRemoval = -deviation * s.vibrato * amount;
-        return std::clamp (correction + vibratoRemoval, -12.0f, 12.0f);
+        const float vibratoChange = deviation * (s.naturalVibrato - s.vibrato * amount);
+        return s.intensity * std::clamp (correction + vibratoChange, -12.0f, 12.0f);
     }
 
     float getTarget() const noexcept { return target; }

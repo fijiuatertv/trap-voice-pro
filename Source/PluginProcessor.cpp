@@ -23,6 +23,14 @@ TrapVoiceProAudioProcessor::TrapVoiceProAudioProcessor()
     humanize   = apvts.getRawParameterValue (id::humanize);
     flex       = apvts.getRawParameterValue (id::flex);
     vibrato    = apvts.getRawParameterValue (id::vibrato);
+    naturalVibrato = apvts.getRawParameterValue (id::naturalVibrato);
+    intensity      = apvts.getRawParameterValue (id::intensity);
+    hardTune       = apvts.getRawParameterValue (id::hardTune);
+    tracking       = apvts.getRawParameterValue (id::tracking);
+    reference      = apvts.getRawParameterValue (id::reference);
+    transpose      = apvts.getRawParameterValue (id::transpose);
+    formant        = apvts.getRawParameterValue (id::formant);
+    formantShift   = apvts.getRawParameterValue (id::formantShift);
     for (size_t i = 0; i < notes.size(); ++i)
         notes[i] = apvts.getRawParameterValue (id::notes[i]);
 
@@ -59,6 +67,18 @@ void TrapVoiceProAudioProcessor::updateSettings() noexcept
     s.tune.humanize     = humanize->load() * 0.01f;
     s.tune.flex         = flex->load() * 0.01f;
     s.tune.vibrato      = vibrato->load() * 0.01f;
+    s.tune.naturalVibrato = naturalVibrato->load() * 0.01f;
+    s.tune.intensity      = intensity->load() * 0.01f;
+    if (hardTune->load() > 0.5f)   // sin suavizado ni naturalidad; la intensidad sigue mandando
+    {
+        s.tune.speedMs = s.tune.transitionMs = s.tune.humanize = s.tune.flex = s.tune.naturalVibrato = 0.0f;
+        s.tune.vibrato = 1.0f;
+    }
+    s.voice.tracking     = tracking->load() * 0.01f;
+    s.voice.referenceHz  = reference->load();
+    s.voice.transpose    = juce::roundToInt (transpose->load());
+    s.voice.keepFormants = formant->load() > 0.5f;
+    s.voice.formantShift = formantShift->load();
     s.tune.customMask   = 0;
     for (int i = 0; i < 12; ++i)
         if (notes[(size_t) i]->load() > 0.5f)
@@ -109,6 +129,24 @@ void TrapVoiceProAudioProcessor::timerCallback()
 {
     if (preparedBlockSize > 0 && chainLatency.load() != getLatencySamples())
         setLatencySamples (chainLatency.load());
+}
+
+void TrapVoiceProAudioProcessor::applyPreset (int index)
+{
+    if (index < 0 || index >= (int) tvp::presets.size())
+        return;
+
+    namespace id = tvp::params;
+    const auto& p = tvp::presets[(size_t) index];
+    const std::pair<const char*, float> values[] {
+        { id::tuneOn, 1.0f }, { id::transpose, 0.0f }, { id::mix, 100.0f },
+        { id::speed, p.speed }, { id::transition, p.transition }, { id::humanize, p.humanize },
+        { id::flex, p.flex }, { id::vibrato, p.vibrato }, { id::naturalVibrato, p.naturalVibrato },
+        { id::intensity, p.intensity }, { id::hardTune, p.hard ? 1.0f : 0.0f },
+        { id::formant, p.formants ? 1.0f : 0.0f }, { id::formantShift, p.formantShift } };
+
+    for (const auto& [name, value] : values)
+        setParameter (name, value);
 }
 
 void TrapVoiceProAudioProcessor::setParameter (const char* id, float value)

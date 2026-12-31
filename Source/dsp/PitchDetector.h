@@ -10,7 +10,7 @@ namespace tvp
 class PitchDetector
 {
 public:
-    static constexpr double lowestHz = 70.0, highestHz = 1000.0;
+    static constexpr double lowestHz = 70.0;
 
     void prepare (double sampleRate)
     {
@@ -24,6 +24,12 @@ public:
         coefficient = (float) (1.0 - std::exp (-2.0 * 3.141592653589793 * 2000.0 / sampleRate));
         reset();
     }
+
+    /** Límite agudo según el tipo de voz. */
+    void setHighest (double hz) noexcept { highest = hz; }
+
+    /** 0 = estricto (solo tonos muy limpios), 1 = tolerante (voz con aire o ronca). 0,5 = normal. */
+    void setTracking (float amount) noexcept { threshold = 0.05f + 0.2f * std::clamp (amount, 0.0f, 1.0f); }
 
     void reset()
     {
@@ -59,7 +65,7 @@ public:
             return 0.0f;
 
         const int window = size - maxTau;
-        const int minTau = std::max (2, (int) (rate / highestHz));
+        const int minTau = std::max (2, (int) (rate / highest));
         float running = 0.0f;
         diff[0] = 1.0f;
 
@@ -78,25 +84,44 @@ public:
 
         for (int tau = minTau; tau < maxTau; ++tau)
         {
-            if (diff[(size_t) tau] >= 0.15f)
+            if (diff[(size_t) tau] >= threshold)
                 continue;
 
             while (tau + 1 < maxTau && diff[(size_t) tau + 1] < diff[(size_t) tau])
                 ++tau;
 
-            // Interpolación parabólica para una precisión de pocos cents.
-            const float a = diff[(size_t) tau - 1], b = diff[(size_t) tau], c = diff[(size_t) tau + 1];
-            const float denominator = a - 2.0f * b + c;
-            const float shift = std::abs (denominator) > 1.0e-12f ? 0.5f * (a - c) / denominator : 0.0f;
-            return (float) (rate / (tau + std::clamp (shift, -1.0f, 1.0f)));
+            float period = (float) tau + refine (tau);
+
+            // En notas agudas el periodo dura pocas muestras: se mide sobre varios seguidos.
+            if (period < 40.0f)
+            {
+                const int count = std::min (8, (int) ((float) (maxTau - 3) / period));
+                int best = (int) std::lround (period * (float) count);
+                for (int k = best - 2, end = best + 2; k <= end; ++k)
+                    if (k > 1 && k < maxTau && diff[(size_t) k] < diff[(size_t) best])
+                        best = k;
+                period = ((float) best + refine (best)) / (float) count;
+            }
+
+            return (float) rate / period;
         }
 
         return 0.0f;
     }
 
 private:
+    // Interpolación parabólica alrededor de un mínimo, para una precisión de pocos cents.
+    float refine (int tau) const noexcept
+    {
+        const float a = diff[(size_t) tau - 1], b = diff[(size_t) tau], c = diff[(size_t) tau + 1];
+        const float denominator = a - 2.0f * b + c;
+        const float shift = std::abs (denominator) > 1.0e-12f ? 0.5f * (a - c) / denominator : 0.0f;
+        return std::clamp (shift, -1.0f, 1.0f);
+    }
+
     std::vector<float> history, frame, diff;
-    double rate = 24000.0;
+    double rate = 24000.0, highest = 1000.0;
+    float threshold = 0.15f;
     int factor = 2, maxTau = 343, write = 0, counter = 0;
     float lp1 = 0.0f, lp2 = 0.0f, coefficient = 0.4f;
 };

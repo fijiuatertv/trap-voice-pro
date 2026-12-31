@@ -1,5 +1,6 @@
 #pragma once
 #include "Parameters.h"
+#include "Presets.h"
 #include "dsp/VocalChain.h"
 
 class TrapVoiceProAudioProcessor : public juce::AudioProcessor,
@@ -11,6 +12,9 @@ public:
 
     /** Cambia un parámetro como si lo moviera el usuario (FL lo registra). */
     void setParameter (const char* id, float value);
+
+    /** Aplica un preset de fábrica (no toca tonalidad, escala, voz ni volúmenes). */
+    void applyPreset (int index);
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -50,6 +54,7 @@ private:
     std::atomic<int> chainLatency { 0 };
     std::atomic<float> *tuneOn, *key, *scale, *range, *speed, *transition, *humanize, *flex, *vibrato;
     std::array<std::atomic<float>*, 12> notes {};
+    std::atomic<float> *naturalVibrato, *intensity, *hardTune, *tracking, *reference, *transpose, *formant, *formantShift;
 
     std::atomic<float>* inputDb;
     std::atomic<float>* outputDb;
